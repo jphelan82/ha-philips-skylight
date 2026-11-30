@@ -6,6 +6,7 @@ import html
 import io
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -34,6 +35,10 @@ SWITCH = "switch.philips_skylight_state_correction"
 FIRMWARE_SENSOR = re.compile(r"sensor\.\w*skylight_firmware(?:_\d+)?")
 # One Home Assistant notification asks for the firmware install, and the add-on clears it.
 FIRMWARE_NOTICE = "philips_skylight_firmware"
+# Another notification asks for the Core restart after an integration update.
+RESTART_NOTICE = "philips_skylight_restart"
+# How often the background loop looks whether a check is due. CHECK_INTERVAL limits the checks.
+BACKGROUND_TICK = 10
 INSTALL_STEPS = (
     "open the proxy, then choose **⋮ → Install → On the network**. "
     "Older versions of Device Builder call the last item **Wirelessly**."
@@ -91,6 +96,10 @@ class Panel:
         self._firmware_auto_tried = False
         # The firmware notification last sent: None before the first, False once cleared.
         self._firmware_notice = None
+        # The restart notification: None, "restart" while one is shown, "lost" when Home
+        # Assistant restarted and dropped it, or "done" after the reload advice.
+        self._restart_notice = None
+        self._background_task = None
         self.outdated_cards = []
         # Dashboards whose card update failed to save. They are not offered again.
         self._cards_unsaved = set()
@@ -189,6 +198,11 @@ class Panel:
         await self._save_onboarding(in_progress, False, in_progress and after_unpair)
 
     def connected(self):
+        if self.ever_connected:
+            # Home Assistant keeps notifications in memory only, so a restart drops them.
+            self._firmware_notice = None
+            if self._restart_notice == "restart":
+                self._restart_notice = "lost"
         self.check_restarted(reconnected=self.ever_connected)
         self.ever_connected = True
 
@@ -335,6 +349,10 @@ class Panel:
                 await self._notify_firmware()
             except (HAError, aiohttp.ClientError, TimeoutError):
                 pass  # The next check tries again.
+        try:
+            await self._notify_restart()
+        except (HAError, aiohttp.ClientError, TimeoutError):
+            pass  # The next check tries again.
         if (
             self.light()
             and not self.restart_required()
@@ -428,14 +446,16 @@ class Panel:
             "nodes": [node["node"] for node in nodes],
         }
 
-    def schedule_checks(self):
+    def schedule_checks(self, page=True):
+        """Start a check if one is due. Only a page poll saves a proxy without asking."""
         if not self.ha.ready or (self._check_task and not self._check_task.done()):
             return
         if time.monotonic() - self._checked >= CHECK_INTERVAL:
             self._checked = time.monotonic()
-            self._check_task = asyncio.create_task(self.check())
+            self._check_task = asyncio.create_task(self._run_check())
         elif (
-            not self._auto_setup_tried
+            page
+            and not self._auto_setup_tried
             and self.installer.installed()
             and not self.restart_required()
             and not self.light()
@@ -775,6 +795,78 @@ class Panel:
             )
             self._firmware_notice = False
 
+    async def _run_check(self):
+        """Run one check. Log an unexpected error, which a background task would hide."""
+        try:
+            await self.check()
+        except Exception:
+            LOG.exception("Skylight check failed")
+
+    async def _notify_restart(self):
+        """Ask for the Core restart that an integration update needs, then for a reload.
+
+        Until Core restarts, it runs the old integration. After the restart, an open
+        dashboard keeps the old card script until the page loads again.
+        """
+        if self.restart_required():
+            if self._restart_notice == "restart":
+                return
+            page = self._page_link("the Skylight add-on page")
+            await self.ha.call(
+                "persistent_notification",
+                "create",
+                title="Restart Home Assistant to finish the Skylight update",
+                message=(
+                    f"The Skylight add-on installed integration {self.installer.version}. "
+                    "Home Assistant runs the old version until it restarts. Open "
+                    f"{page} and select **Restart Home Assistant**. A restart of Home "
+                    "Assistant is enough. You do not need to restart the host."
+                ),
+                notification_id=RESTART_NOTICE,
+            )
+            self._restart_notice = "restart"
+        elif self._restart_notice in ("restart", "lost"):
+            await self.ha.call(
+                "persistent_notification",
+                "create",
+                title="Reload your Skylight dashboards",
+                message=(
+                    f"Home Assistant now runs Skylight integration {self.installer.version}. "
+                    "Reload each dashboard page that was open during the update, so that it "
+                    "loads the new Skylight card. If a dashboard shows \"Custom element not "
+                    "found\" or \"Custom element doesn't exist\", reload it again. In the "
+                    "Home Assistant phone app, go to **Settings → Companion app → "
+                    "Troubleshooting** and select **Reset frontend cache**."
+                ),
+                notification_id=RESTART_NOTICE,
+            )
+            self._restart_notice = "done"
+
+    def _page_link(self, text):
+        """A link to this add-on's page, or the plain text if the slug is unknown."""
+        # Supervisor names the container after the slug, with "-" in place of "_".
+        prefix = os.environ.get("HOSTNAME", "").split("-")[0]
+        if not re.fullmatch(r"[a-z0-9]+", prefix):
+            return text
+        return f"[{text}](/app/{prefix}_{DOMAIN})"
+
+    async def _background(self):
+        """Run the checks without the page, so updates finish for users who never open it."""
+        while True:
+            try:
+                self.check_restarted()
+                self.schedule_checks(page=False)
+            except Exception:
+                LOG.exception("Skylight background check failed")
+            await asyncio.sleep(BACKGROUND_TICK)
+
+    async def _start_background(self, app):
+        self._background_task = asyncio.create_task(self._background())
+
+    async def _stop_background(self, app):
+        if self._background_task:
+            self._background_task.cancel()
+
     async def _auto_update_firmware(self):
         """Copy new firmware files for proxies that already use the Skylight package.
 
@@ -917,4 +1009,6 @@ class Panel:
         app.router.add_get("/api/dashboard-card", self.dashboard_card)
         app.router.add_get("/health", self.health)
         app.router.add_static("/static/", self.root / "static")
+        app.on_startup.append(self._start_background)
+        app.on_cleanup.append(self._stop_background)
         return app

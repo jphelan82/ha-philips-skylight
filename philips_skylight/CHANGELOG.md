@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.4
+
+Home Assistant does not need a restart, and the proxy firmware does not
+change.
+
+- **The add-on finishes an update without its page.** Before, the add-on ran
+  its checks only while its page was open. So the 0.8.3 firmware file copy and
+  the firmware notification waited until someone opened the page. Now the
+  checks run in the background. Only the first setup still needs the page.
+- **Home Assistant asks for the restart that an integration update needs.**
+  After an add-on update brings a new integration, a notification under the
+  bell asks you to restart Home Assistant. A restart of Home Assistant is
+  enough. You do not need to restart the host. Before, only the add-on page
+  asked.
+- **After that restart, a second notification asks you to reload open
+  dashboards.** An open page keeps the old Skylight card script, and can show
+  "Custom element not found" until it loads again. Issue 11 reported this. The
+  add-on page now says the same thing after the restart.
+- Home Assistant drops its notifications when it restarts. The add-on sends
+  a firmware or restart notification again if the step is still open.
+- New problem reports on GitHub use a form. It asks for the versions, the
+  browser or app, and whether a page reload helps.
+
 ## 0.8.3
 
 Home Assistant does not need a restart, and the proxy firmware does not

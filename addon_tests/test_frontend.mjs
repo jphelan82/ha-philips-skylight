@@ -409,7 +409,7 @@ test("the page shows a restart under way, through failed requests, until it is d
   await poll();
   await setImmediate();
   assert.equal(element("installation").hidden, true);
-  assert.equal(element("notice").textContent, "Home Assistant has restarted. The Skylight integration is loaded.");
+  assert.equal(element("notice").textContent, "Home Assistant has restarted. The Skylight integration is loaded. Reload any dashboard that was open, so that it gets the new Skylight card.");
 });
 
 test("a restart request that Home Assistant drops still counts as a restart", async () => {

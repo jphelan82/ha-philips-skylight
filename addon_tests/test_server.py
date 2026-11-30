@@ -689,6 +689,110 @@ async def test_the_notification_names_the_button_when_files_are_old(setup_panel,
     assert "**Update the firmware files**" in notices[0][1]["message"]
 
 
+def notices(ha):
+    return [call for call in ha.calls if call[0][0] == "persistent_notification"]
+
+
+def pending_update(panel, monkeypatch):
+    """An add-on update installed integration files, and Core still runs the old code."""
+    ha = panel.ha
+    ha.states = {name: {**item, "attributes": dict(item.get("attributes", {}))}
+                 for name, item in ha.states.items()}
+    ha.states["light.renamed"]["attributes"]["integration_version"] = "0.1.0"
+    # The light reports which integration version Core runs.
+    ha.registry = ha.registry + [
+        {"platform": "philips_skylight", "unique_id": "factory_mesh_7ffe_light",
+         "entity_id": "light.renamed"}
+    ]
+    panel._cards_checked = float("inf")  # Dashboards are another test's subject.
+    installer = panel.installer
+    installer.pending_restart = True
+    installer.mark_restarted = lambda: setattr(installer, "pending_restart", False)
+    monkeypatch.setenv("HOSTNAME", "ee6ebc3d-philips-skylight")
+    ha.calls.clear()
+
+
+async def test_notifications_ask_for_the_restart_then_for_a_reload(setup_panel, monkeypatch):
+    ha = setup_panel.ha
+    pending_update(setup_panel, monkeypatch)
+    setup_panel.ever_connected = True
+    await setup_panel.check()
+    [(args, data)] = notices(ha)
+    assert args == ("persistent_notification", "create")
+    assert data["notification_id"] == "philips_skylight_restart"
+    assert data["title"] == "Restart Home Assistant to finish the Skylight update"
+    assert "integration 0.2.0" in data["message"]
+    assert "(/app/ee6ebc3d_philips_skylight)" in data["message"]
+
+    ha.calls.clear()
+    await setup_panel.check()  # Sent once.
+    assert notices(ha) == []
+
+    # Core restarts and loads the new integration. The add-on keeps running.
+    ha.states["light.renamed"]["attributes"]["integration_version"] = "0.2.0"
+    setup_panel.connected()
+    await setup_panel.check()
+    [(args, data)] = notices(ha)
+    assert data["notification_id"] == "philips_skylight_restart"
+    assert data["title"] == "Reload your Skylight dashboards"
+    assert "Reset frontend cache" in data["message"]
+
+    ha.calls.clear()
+    await setup_panel.check()
+    assert notices(ha) == []
+
+
+async def test_a_restart_notification_lost_in_a_reconnect_comes_back(setup_panel, monkeypatch):
+    ha = setup_panel.ha
+    pending_update(setup_panel, monkeypatch)
+    setup_panel.ever_connected = True
+    await setup_panel.check()
+    ha.calls.clear()
+    # Home Assistant reconnects but still runs the old integration, as after a lost link.
+    setup_panel.connected()
+    await setup_panel.check()
+    [(args, data)] = notices(ha)
+    assert data["title"] == "Restart Home Assistant to finish the Skylight update"
+
+
+async def test_no_link_without_a_known_add_on_slug(setup_panel, monkeypatch):
+    pending_update(setup_panel, monkeypatch)
+    monkeypatch.delenv("HOSTNAME")
+    await setup_panel.check()
+    [(args, data)] = notices(setup_panel.ha)
+    assert "Open the Skylight add-on page and select" in data["message"]
+
+
+async def test_the_firmware_notification_returns_after_a_core_restart(setup_panel, tmp_path):
+    ha = setup_panel.ha
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "firmware").symlink_to(ROOT.parent / "firmware")
+    setup_panel.root = root
+    (tmp_path / "proxy.yaml").write_text("esphome:\n  name: proxy\n\nbluetooth_proxy:\n")
+    await setup_panel.perform({"action": "prepare_firmware", "file": "proxy.yaml"})
+    setup_panel.ever_connected = True
+    ha.calls.clear()
+    await setup_panel.check()
+    assert len(notices(ha)) == 1
+    ha.calls.clear()
+    setup_panel.connected()  # Home Assistant restarted and dropped its notifications.
+    await setup_panel.check()
+    assert [call[0][1] for call in notices(ha)] == ["create"]
+
+
+async def test_checks_run_without_the_page(setup_panel, aiohttp_client):
+    client = await aiohttp_client(setup_panel.app())
+    for _ in range(100):
+        if setup_panel.device_builder:
+            break
+        await asyncio.sleep(0.01)
+    # The background loop read the settings, but only a page poll saves a proxy.
+    assert setup_panel.device_builder == "/5c53de3b_esphome"
+    assert setup_panel.ha.calls == []
+    await client.close()
+
+
 async def test_pairing_burst_reports_seconds_left(setup_panel):
     from datetime import UTC, datetime, timedelta
 

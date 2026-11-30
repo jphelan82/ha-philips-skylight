@@ -194,7 +194,7 @@ function render(data) {
   if (data.restart_required && !data.connected) restarting = true;
   if (restarting && data.connected && !data.restart_required) {
     restarting = false;
-    notice("Home Assistant has restarted. The Skylight integration is loaded.");
+    notice("Home Assistant has restarted. The Skylight integration is loaded. Reload any dashboard that was open, so that it gets the new Skylight card.");
   }
   show("restart-status", restarting && data.restart_required);
   el("install-message").textContent = data.installed

@@ -330,8 +330,14 @@ If you don't already have a Bluetooth proxy, creating one is relatively simple. 
    Apps**. Select **Update**. The add-on restarts by itself.
 2. **Restart Home Assistant, if the page asks.** The add-on installs its copy of
    the integration when it starts. If that copy is new, the page shows
-   **Restart Home Assistant**. The add-on never restarts Home Assistant by
-   itself.
+   **Restart Home Assistant**, and Home Assistant shows a notification under the
+   bell in the sidebar. A restart of Home Assistant is enough. You do not need
+   to restart the host. The add-on never restarts Home Assistant by itself.
+   After the restart, reload each dashboard page that was open. Until then, an
+   open page keeps the old Skylight card and can show "Custom element not
+   found". In the Home Assistant phone app, go to **Settings → Companion app →
+   Troubleshooting** and select **Reset frontend cache**. A second notification
+   reminds you.
 3. **Update the proxy firmware, if the page asks.** The page compares three
    things: the add-on's firmware files, the copies in your ESPHome folder, and
    the firmware number that the proxy reports.

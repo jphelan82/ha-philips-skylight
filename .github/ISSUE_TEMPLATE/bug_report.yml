@@ -1,0 +1,87 @@
+name: Problem report
+description: Something does not work, or stopped working after an update.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. The answers below let us find the cause without a long back and forth.
+
+        **First, after an update:** restart Home Assistant if the Skylight add-on page asks for it. Then reload each dashboard page. In the Home Assistant phone app, go to **Settings → Companion app → Troubleshooting** and select **Reset frontend cache**. Many card problems end there.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Copy any error text exactly, such as "Custom element not found".
+    validations:
+      required: true
+  - type: textarea
+    id: before
+    attributes:
+      label: What did you do just before it started?
+      description: For example, an add-on update, a Home Assistant update, a restart, or a new pairing.
+  - type: input
+    id: addon_version
+    attributes:
+      label: Skylight add-on version
+      description: Settings → Apps → Philips Skylight. The version shows at the top.
+      placeholder: "0.8.4"
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Skylight integration version
+      description: >-
+        Open the Philips Skylight light entity, then Attributes. The value is
+        integration_version. Write "none" if there is no light entity.
+      placeholder: "0.7.1"
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: Settings → About.
+      placeholder: "2026.11.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where do you see the problem?
+      multiple: true
+      options:
+        - On the Skylight add-on page
+        - On a dashboard with the Skylight card
+        - With the wall remote
+        - With the panel itself
+        - In ESPHome Device Builder
+        - Somewhere else
+  - type: input
+    id: browser
+    attributes:
+      label: Browser or app
+      description: For a dashboard or page problem. For example, Firefox 140 on Windows, or the Home Assistant app on Android.
+  - type: dropdown
+    id: reload
+    attributes:
+      label: Does a page reload fix it?
+      description: For a dashboard or page problem only.
+      options:
+        - I did not try
+        - "Yes"
+        - "No"
+        - "Only for a while"
+  - type: input
+    id: proxy
+    attributes:
+      label: Bluetooth proxy board and ESPHome version
+      description: For example, ESP32-C3 with ESPHome 2026.11.1. The proxy's Skylight firmware number also helps.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        The Skylight add-on log (Settings → Apps → Philips Skylight → Log), and
+        any Home Assistant log lines that name philips_skylight. Remove anything
+        private first.
+      render: text
